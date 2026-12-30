@@ -1,4 +1,5 @@
 import argparse
+from contextlib import contextmanager
 import importlib.util
 import json
 import os
@@ -16,35 +17,64 @@ state = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(state)
 
 
-SETTING_NAMES = ("CODEX_TMUX_RESUME_CODEX_PERMISSION_MODE", "CODEX_TMUX_RESUME_AUTO_CONTINUE")
+SETTING_NAMES = (
+    "CODEX_TMUX_RESUME_CODEX_PERMISSION_MODE", "CODEX_TMUX_RESUME_AUTO_CONTINUE",
+    "CODEX_TMUX_RESUME_PROMPT", "PATH", "SHELL",
+)
 
 
+@contextmanager
 def load_state_with_settings(**settings):
-    """Import a fresh copy of state.py, since it reads both settings at import time."""
+    """Apply settings both at import time and when building pane commands."""
     environ = {name: value for name, value in os.environ.items() if name not in SETTING_NAMES}
     environ.update(settings)
     fresh_spec = importlib.util.spec_from_file_location("resume_state_fresh", spec.origin)
     module = importlib.util.module_from_spec(fresh_spec)
     with patch.dict(os.environ, environ, clear=True):
         fresh_spec.loader.exec_module(module)
-    return module
+        yield module
 
 
 class SettingsTests(unittest.TestCase):
     def test_defaults_are_the_safe_choices(self):
-        fresh = load_state_with_settings()
-        self.assertEqual(fresh.CODEX_PERMISSION_MODE, "inherit")
-        self.assertEqual(fresh.AUTO_CONTINUE, "never")
+        with load_state_with_settings() as fresh:
+            self.assertEqual(fresh.CODEX_PERMISSION_MODE, "inherit")
+            self.assertEqual(fresh.AUTO_CONTINUE, "never")
+            self.assertEqual(fresh.CONTINUE_PROMPT, "continue")
 
     def test_blank_settings_fall_back_to_the_defaults(self):
-        fresh = load_state_with_settings(CODEX_TMUX_RESUME_CODEX_PERMISSION_MODE=" ",
-                                         CODEX_TMUX_RESUME_AUTO_CONTINUE="")
-        self.assertEqual(fresh.CODEX_PERMISSION_MODE, "inherit")
-        self.assertEqual(fresh.AUTO_CONTINUE, "never")
+        with load_state_with_settings(CODEX_TMUX_RESUME_CODEX_PERMISSION_MODE=" ",
+                                      CODEX_TMUX_RESUME_AUTO_CONTINUE="") as fresh:
+            self.assertEqual(fresh.CODEX_PERMISSION_MODE, "inherit")
+            self.assertEqual(fresh.AUTO_CONTINUE, "never")
+
+    def test_blank_prompt_and_pane_environment_fall_back_to_the_defaults(self):
+        pane = {"codex": {"session_id": "saved-conversation"}}
+        for blank in ("", " \t"):
+            with self.subTest(blank=blank), load_state_with_settings(
+                CODEX_TMUX_RESUME_PROMPT=blank, PATH=blank, SHELL=blank,
+            ) as fresh:
+                self.assertEqual(fresh.CONTINUE_PROMPT, "continue")
+                command = shlex.split(fresh.pane_launch_command(pane))
+                self.assertIn("CODEX_TMUX_RESUME_PROMPT=continue", command)
+                self.assertIn("PATH=/usr/local/bin:/usr/bin:/bin", command)
+                self.assertIn("SHELL=/bin/bash", command)
+
+    def test_pane_environment_preserves_custom_values(self):
+        pane = {"codex": {"session_id": "saved-conversation"}}
+        with load_state_with_settings(
+            CODEX_TMUX_RESUME_PROMPT=" Resume My Task ", PATH="/my tools:/bin", SHELL="/bin/zsh",
+        ) as fresh:
+            command = shlex.split(fresh.pane_launch_command(pane))
+            self.assertIn("CODEX_TMUX_RESUME_PROMPT=Resume My Task", command)
+            self.assertIn("PATH=/my tools:/bin", command)
+            self.assertIn("SHELL=/bin/zsh", command)
 
     def test_unknown_setting_stops_the_import(self):
-        with self.assertRaises(SystemExit) as raised:
-            load_state_with_settings(CODEX_TMUX_RESUME_AUTO_CONTINUE="sometimes")
+        with self.assertRaises(SystemExit) as raised, load_state_with_settings(
+            CODEX_TMUX_RESUME_AUTO_CONTINUE="sometimes",
+        ):
+            pass
         self.assertIn("CODEX_TMUX_RESUME_AUTO_CONTINUE must be one of never, interrupted", str(raised.exception))
 
     def test_values_are_normalized_and_validated(self):
