@@ -16,11 +16,15 @@ state = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(state)
 
 
-SETTING_NAMES = ("CODEX_TMUX_RESUME_CODEX_PERMISSION_MODE", "CODEX_TMUX_RESUME_AUTO_CONTINUE")
+SETTING_NAMES = (
+    "CODEX_TMUX_RESUME_CODEX_PERMISSION_MODE",
+    "CODEX_TMUX_RESUME_AUTO_CONTINUE",
+    "CODEX_TMUX_RESUME_PROMPT",
+)
 
 
 def load_state_with_settings(**settings):
-    """Import a fresh copy of state.py, since it reads both settings at import time."""
+    """Import a fresh copy of state.py, since it reads these settings at import time."""
     environ = {name: value for name, value in os.environ.items() if name not in SETTING_NAMES}
     environ.update(settings)
     fresh_spec = importlib.util.spec_from_file_location("resume_state_fresh", spec.origin)
@@ -35,12 +39,30 @@ class SettingsTests(unittest.TestCase):
         fresh = load_state_with_settings()
         self.assertEqual(fresh.CODEX_PERMISSION_MODE, "inherit")
         self.assertEqual(fresh.AUTO_CONTINUE, "never")
+        self.assertEqual(fresh.CONTINUE_PROMPT, "continue")
 
     def test_blank_settings_fall_back_to_the_defaults(self):
         fresh = load_state_with_settings(CODEX_TMUX_RESUME_CODEX_PERMISSION_MODE=" ",
                                          CODEX_TMUX_RESUME_AUTO_CONTINUE="")
         self.assertEqual(fresh.CODEX_PERMISSION_MODE, "inherit")
         self.assertEqual(fresh.AUTO_CONTINUE, "never")
+
+    def test_resume_prompt_is_trimmed_and_defaults_when_blank(self):
+        for prompt, expected in (
+            ("", "continue"),
+            (" \t", "continue"),
+            ("  Keep Going  ", "Keep Going"),
+        ):
+            with self.subTest(prompt=prompt):
+                fresh = load_state_with_settings(CODEX_TMUX_RESUME_PROMPT=prompt)
+                self.assertEqual(fresh.CONTINUE_PROMPT, expected)
+
+    def test_empty_path_and_shell_use_launch_defaults(self):
+        pane = {"codex": {"session_id": "saved-conversation"}}
+        with patch.dict(os.environ, {"PATH": "", "SHELL": ""}):
+            command = shlex.split(state.pane_launch_command(pane))
+        self.assertIn("PATH=/usr/local/bin:/usr/bin:/bin", command)
+        self.assertIn("SHELL=/bin/bash", command)
 
     def test_unknown_setting_stops_the_import(self):
         with self.assertRaises(SystemExit) as raised:
