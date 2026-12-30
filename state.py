@@ -1259,6 +1259,21 @@ def remove_managed_handlers(document: dict[str, Any]) -> bool:
 
 def configure_agent_hooks(path: Path, agent: str) -> bool:
     document = read_user_json(path)
+    hooks = document.get("hooks")
+    if "hooks" in document:
+        if not isinstance(hooks, dict):
+            raise SystemExit(
+                f"Refusing to modify {path}: hooks must be a dict, got {type(hooks).__name__}"
+            )
+        managed_events = ("SessionStart", "UserPromptSubmit", "Stop")
+        if agent == "claude":
+            managed_events += ("SubagentStop",)
+        for event_name in managed_events:
+            if event_name in hooks and not isinstance(hooks[event_name], list):
+                raise SystemExit(
+                    f"Refusing to modify {path}: hooks.{event_name} must be a list, "
+                    f"got {type(hooks[event_name]).__name__}"
+                )
     remove_managed_handlers(document)
     hooks = document.setdefault("hooks", {})
     python = shlex.quote(sys.executable)
