@@ -203,6 +203,18 @@ class HookConfigurationTests(unittest.TestCase):
                 state.configure_agent_hooks(settings, "codex")
             self.assertEqual(settings.read_text(), "[]")
 
+    def test_malformed_hooks_are_rejected_without_replacement(self):
+        malformed_hooks = (None, [], {"Stop": {}})
+        with tempfile.TemporaryDirectory() as directory:
+            for hooks in malformed_hooks:
+                settings = Path(directory) / f"settings-{len(str(hooks))}.json"
+                original = json.dumps({"hooks": hooks})
+                settings.write_text(original)
+                with self.assertRaises(SystemExit) as error:
+                    state.configure_agent_hooks(settings, "codex")
+                self.assertIn(str(settings), str(error.exception))
+                self.assertEqual(settings.read_text(), original)
+
 
 if __name__ == "__main__":
     unittest.main()
