@@ -133,7 +133,7 @@ CLAUDE_AGENT_TRANSCRIPT_PATTERNS = ("agent-*.jsonl", "workflows/*/agent-*.jsonl"
 CLAUDE_BACKGROUND_AGENT_TYPES = ("subagent", "workflow", "teammate")
 MANAGED_COMMAND_MARKER = "CODEX_TMUX_RESUME_HOOK=1"
 LEGACY_MANAGED_SCRIPT_FRAGMENT = "/.local/libexec/codex-tmux-resume/state.py"
-CONTINUE_PROMPT = os.environ.get("CODEX_TMUX_RESUME_PROMPT", "continue")
+CONTINUE_PROMPT = os.environ.get("CODEX_TMUX_RESUME_PROMPT", "").strip() or "continue"
 CODEX_PERMISSION_INHERIT = "inherit"
 CODEX_PERMISSION_BYPASS = "bypass"
 CODEX_PERMISSION_MODES = (CODEX_PERMISSION_INHERIT, CODEX_PERMISSION_BYPASS)
@@ -1347,8 +1347,8 @@ def pane_launch_command(pane: dict[str, Any]) -> str | None:
         "CODEX_TMUX_RESUME_PROMPT": CONTINUE_PROMPT,
         "CODEX_TMUX_RESUME_CODEX_PERMISSION_MODE": CODEX_PERMISSION_MODE,
         "CODEX_TMUX_RESUME_AUTO_CONTINUE": AUTO_CONTINUE,
-        "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
-        "SHELL": os.environ.get("SHELL", "/bin/bash"),
+        "PATH": os.environ.get("PATH") or "/usr/local/bin:/usr/bin:/bin",
+        "SHELL": os.environ.get("SHELL") or "/bin/bash",
     }
     if os.environ.get("XDG_RUNTIME_DIR"):
         environment["XDG_RUNTIME_DIR"] = os.environ["XDG_RUNTIME_DIR"]
